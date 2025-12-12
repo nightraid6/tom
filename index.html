@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Arix Signature Christmas Tree</title>
+    
+    <!-- 1. Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 2. Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700&family=Lato:wght@300;400&display=swap" rel="stylesheet">
+    
+    <!-- 3. Babel for browser -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <style>
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; background-color: #010804; overflow: hidden; }
+        #root { width: 100%; height: 100%; }
+        .font-display { font-family: 'Cinzel', serif; }
+        .font-body { font-family: 'Lato', sans-serif; }
+        ::selection { background: #FFD700; color: #000; }
+    </style>
+
+    <!-- 4. CLEAN IMPORT MAP (Fixed 404s) -->
+    <script type="importmap">
+{
+  "imports": {
+    "react": "https://esm.sh/react@18.2.0",
+    "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
+    "three": "https://esm.sh/three@0.160.0",
+    "@react-three/fiber": "https://esm.sh/@react-three/fiber@8.15.12?external=react,react-dom,three",
+    "@react-three/drei": "https://esm.sh/@react-three/drei@9.99.0?external=react,react-dom,three,@react-three/fiber",
+    "@react-three/postprocessing": "https://esm.sh/@react-three/postprocessing@2.16.0?external=react,react-dom,three,@react-three/fiber",
+    "uuid": "https://esm.sh/uuid@9.0.1",
+    "@google/genai": "https://esm.sh/@google/genai@^1.33.0",
+    "react/": "https://esm.sh/react@^19.2.3/",
+    "vite": "https://esm.sh/vite@^7.2.7",
+    "@vitejs/plugin-react": "https://esm.sh/@vitejs/plugin-react@^5.1.2"
+  }
+}
+</script>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel" data-type="module">
+        import React, { useState, useMemo, useRef, useEffect } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import * as THREE from 'three';
+        import { Canvas, useFrame } from '@react-three/fiber';
+        import { Environment, OrbitControls, Stars, Sparkles } from '@react-three/drei';
+        import { EffectComposer, Bloom, Vignette, Noise } from '@react-three/postprocessing';
+
+        // --- CONSTANTS ---
+        const TreeMorphState = { SCATTERED: 'SCATTERED', TREE_SHAPE: 'TREE_SHAPE' };
+        
+        const COLORS = {
+            EMERALD_DEEP: "#002411",
+            EMERALD_LIGHT: "#0f5c35",
+            GOLD_METALLIC: "#FFD700",
+            GOLD_HIGHLIGHT: "#FFF8D6",
+            BLACK_VOID: "#010804",
+            LIGHTS: ["#00ffff", "#ff00ff", "#ffa500", "#ffffff"]
+        };
+
+        const CONFIG = {
+            NEEDLE_COUNT: 2500,
+            ORNAMENT_COUNT: 150,
+            TREE_HEIGHT: 14,
+            TREE_RADIUS: 5,
+            SCATTER_RADIUS: 25,
+            ANIMATION_SPEED: 2.5,
+        };
+
+        // --- MOCKED SERVICE (No External API calls to prevent 404s) ---
+        const PREBUILT_FORTUNES = [
+            "Golden light whispers secrets of the coming year.",
+            "The stars align to bring prosperity and elegance.",
+            "A moment of reflection reveals a future of gold.",
+            "Winter's chill is warmed by the glow of ambition.",
+            "Elegance is the only beauty that never fades.",
+            "Your path is illuminated by the stardust of dreams."
+        ];
+
+        const generateHolidayFortune = async () => {
+            await new Promise(r => setTimeout(r, 1200));
+            return PREBUILT_FORTUNES[Math.floor(Math.random() * PREBUILT_FORTUNES.length)];
+        };
+
+        // --- COMPONENTS ---
+
+        const TreeParticles = ({ state }) => {
+            const needleMeshRef = useRef();
+            const ornamentMeshRef = useRef();
+            const lightMeshRef = useRef();
+            const tempObject = useMemo(() => new THREE.Object3D(), []);
+
+            const { needles, ornaments, lights } = useMemo(() => {
+                const generate = (count, type) => {
+                    return Array.from({ length: count }).map((_, i) => {
+                        const theta = Math.random() * Math.PI * 2;
+                        const phi = Math.acos((Math.random() * 2) - 1);
+                        const r = CONFIG.SCATTER_RADIUS * Math.cbrt(Math.random());
+                        const sx = r * Math.sin(phi) * Math.cos(theta);
+                        const sy = r * Math.sin(phi) * Math.sin(theta);
+                        const sz = r * Math.cos(phi);
+
+                        const hNorm = Math.random(); 
+                        const yTree = (hNorm - 0.5) * CONFIG.TREE_HEIGHT;
+                        const baseR = CONFIG.TREE_RADIUS * (1 - hNorm);
+                        const wave = Math.sin(hNorm * 25.0) * 0.8 * (1 - hNorm);
+                        let radiusOffset = 0;
+                        if (type === 'leaf') radiusOffset = Math.random() * 0.2;
+                        if (type === 'light') radiusOffset = 0.25 + Math.random() * 0.2;
+                        if (type === 'ornament') radiusOffset = 0.4 + Math.random() * 0.2;
+                        const finalR = Math.max(0, baseR + wave + radiusOffset);
+                        const angleTree = i * 2.4; 
+                        const tx = finalR * Math.cos(angleTree);
+                        const tz = finalR * Math.sin(angleTree);
+
+                        return {
+                            id: i,
+                            scatterPos: new THREE.Vector3(sx, sy, sz),
+                            treePos: new THREE.Vector3(tx, yTree, tz),
+                            rotation: [Math.random() * Math.PI, Math.random() * Math.PI, 0],
+                            scale: type === 'leaf' ? 0.6 + Math.random() * 0.4 : (type === 'ornament' ? 1.2 : 0.7),
+                            color: type === 'light' ? new THREE.Color(COLORS.LIGHTS[Math.floor(Math.random()*4)]) : null,
+                            floatSpeed: Math.random() * 0.5 + 0.2,
+                            phase: Math.random() * Math.PI * 2
+                        };
+                    });
+                };
+                return {
+                    needles: generate(2000, 'leaf'),
+                    ornaments: generate(300, 'ornament'),
+                    lights: generate(200, 'light')
+                };
+            }, []);
+
+            useFrame((stateThree, delta) => {
+                const time = stateThree.clock.elapsedTime;
+                const isTree = state === TreeMorphState.TREE_SHAPE;
+
+                const updateInstancedMesh = (meshRef, data) => {
+                    if (!meshRef.current) return;
+                    if (meshRef.current.userData.factor === undefined) meshRef.current.userData.factor = 0;
+                    const target = isTree ? 1 : 0;
+                    meshRef.current.userData.factor = THREE.MathUtils.damp(
+                        meshRef.current.userData.factor, target, CONFIG.ANIMATION_SPEED, delta
+                    );
+                    const val = meshRef.current.userData.factor;
+
+                    data.forEach((p, i) => {
+                        tempObject.position.lerpVectors(p.scatterPos, p.treePos, val);
+                        if (val < 0.99) tempObject.position.y += Math.sin(time * p.floatSpeed + p.phase) * 0.5 * (1 - val);
+                        
+                        tempObject.rotation.set(p.rotation[0], p.rotation[1] + (isTree ? time * 0.1 : 0), p.rotation[2]);
+                        if (val > 0.1) {
+                             const rotY = time * 0.2 * val;
+                             const x = tempObject.position.x;
+                             const z = tempObject.position.z;
+                             tempObject.position.x = x * Math.cos(rotY) - z * Math.sin(rotY);
+                             tempObject.position.z = x * Math.sin(rotY) + z * Math.cos(rotY);
+                        }
+                        tempObject.scale.setScalar(p.scale * (0.8 + 0.2 * val));
+                        tempObject.updateMatrix();
+                        meshRef.current.setMatrixAt(i, tempObject.matrix);
+                    });
+                    meshRef.current.instanceMatrix.needsUpdate = true;
+                };
+
+                updateInstancedMesh(needleMeshRef, needles);
+                updateInstancedMesh(ornamentMeshRef, ornaments);
+                updateInstancedMesh(lightMeshRef, lights);
+            });
+
+            return (
+                <group position={[0, -2, 0]}>
+                    <instancedMesh ref={needleMeshRef} args={[undefined, undefined, needles.length]}>
+                        <coneGeometry args={[0.15, 0.5, 4]} />
+                        <meshStandardMaterial color={COLORS.EMERALD_LIGHT} roughness={0.8} metalness={0.1} />
+                    </instancedMesh>
+                    <instancedMesh ref={ornamentMeshRef} args={[undefined, undefined, ornaments.length]}>
+                        <sphereGeometry args={[0.15, 16, 16]} />
+                        <meshStandardMaterial color={COLORS.GOLD_METALLIC} roughness={0.1} metalness={1.0} />
+                    </instancedMesh>
+                    <instancedMesh ref={lightMeshRef} args={[undefined, undefined, lights.length]}>
+                         <boxGeometry args={[0.1, 0.1, 0.1]} />
+                         <meshStandardMaterial emissive="white" emissiveIntensity={2} toneMapped={false} />
+                    </instancedMesh>
+                </group>
+            );
+        };
+
+        const UIOverlay = ({ currentState, onToggle }) => {
+            const [fortune, setFortune] = useState("");
+            const [isLoading, setIsLoading] = useState(false);
+            const isTree = currentState === TreeMorphState.TREE_SHAPE;
+
+            useEffect(() => {
+                if (isTree) {
+                    setIsLoading(true);
+                    generateHolidayFortune().then(text => {
+                        setFortune(text);
+                        setIsLoading(false);
+                    });
+                } else {
+                    setFortune("");
+                }
+            }, [isTree]);
+
+            return (
+                <div className="absolute inset-0 pointer-events-none flex flex-col justify-between p-8 md:p-12 z-10">
+                    <header className="flex flex-col items-center md:items-start text-center md:text-left">
+                        <h1 className="font-display text-4xl md:text-6xl text-[#E8DCC4] tracking-widest uppercase drop-shadow-[0_0_15px_rgba(255,215,0,0.5)]">Arix</h1>
+                        <p className="font-body text-[#8C9E95] text-sm tracking-[0.3em] mt-2 uppercase">Signature Collection</p>
+                    </header>
+                    <div className="flex-1 flex items-center justify-center">
+                        <div className={`transition-opacity duration-1000 ease-in-out max-w-lg text-center ${isTree ? 'opacity-100' : 'opacity-0'}`}>
+                           {isLoading ? (
+                               <span className="font-body animate-pulse text-sm tracking-widest text-[#FFD700]">SUMMONING SPIRIT...</span>
+                           ) : (
+                               <p className="font-display text-2xl md:text-3xl text-[#FFD700] leading-relaxed drop-shadow-md">"{fortune}"</p>
+                           )}
+                        </div>
+                    </div>
+                    <footer className="flex flex-col items-center gap-6 pointer-events-auto">
+                        <button onClick={onToggle} className="group relative px-8 py-3 overflow-hidden bg-transparent border border-[#FFD700] rounded-full transition-all duration-500 hover:bg-[#FFD700]/10 cursor-pointer">
+                            <span className="relative font-body font-bold text-[#FFD700] tracking-widest text-sm uppercase">
+                                {currentState === TreeMorphState.SCATTERED ? "Assemble Tree" : "Release Magic"}
+                            </span>
+                        </button>
+                    </footer>
+                </div>
+            );
+        };
+
+        const App = () => {
+            const [treeState, setTreeState] = useState(TreeMorphState.SCATTERED);
+            return (
+                <div className="relative w-full h-full">
+                    <Canvas camera={{ position: [0, 0, 20], fov: 45 }} gl={{ antialias: false, toneMappingExposure: 1.5 }} dpr={[1, 2]}>
+                        <color attach="background" args={[COLORS.BLACK_VOID]} />
+                        <ambientLight intensity={0.5} color={COLORS.EMERALD_DEEP} />
+                        <pointLight position={[10, 10, 10]} intensity={1} color={COLORS.GOLD_HIGHLIGHT} />
+                        <spotLight position={[0, 20, 0]} angle={0.5} penumbra={1} intensity={20} color="#fff" castShadow />
+                        <Environment preset="city" />
+                        <Stars radius={100} depth={50} count={5000} factor={4} saturation={0} fade />
+                        <TreeParticles state={treeState} />
+                        {treeState === TreeMorphState.TREE_SHAPE && <Sparkles count={100} scale={10} size={4} speed={0.4} opacity={0.5} color={COLORS.GOLD_HIGHLIGHT} />}
+                        <EffectComposer disableNormalPass>
+                            <Bloom luminanceThreshold={0.8} mipmapBlur intensity={1.5} radius={0.6} />
+                            <Vignette eskil={false} offset={0.1} darkness={1.1} />
+                        </EffectComposer>
+                        <OrbitControls enablePan={false} minDistance={10} maxDistance={40} autoRotate={treeState === TreeMorphState.TREE_SHAPE} autoRotateSpeed={0.5} />
+                    </Canvas>
+                    <UIOverlay currentState={treeState} onToggle={() => setTreeState(s => s === TreeMorphState.SCATTERED ? TreeMorphState.TREE_SHAPE : TreeMorphState.SCATTERED)} />
+                </div>
+            );
+        };
+
+        const root = createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
